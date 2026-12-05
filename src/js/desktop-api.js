@@ -36,7 +36,7 @@
   // Frameless window: dragging any empty area moves it. Interactive regions
   // are excluded - the same split desktop.css used to express with
   // -webkit-app-region drag/no-drag in the Electron build.
-  const NO_DRAG = ".header-actions, .global-controls, .timer-card, .settings-modal, dialog, button, input, select, textarea, a, label";
+  const NO_DRAG = ".resize-handle, .header-actions, .global-controls, .timer-card, .settings-modal, dialog, button, input, select, textarea, a, label";
   document.addEventListener("mousedown", (event) => {
     if (event.button !== 0 || event.target.closest?.(NO_DRAG)) return;
     event.preventDefault();

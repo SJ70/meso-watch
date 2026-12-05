@@ -9,6 +9,8 @@ import {
   MAX_DURATION_MINUTES,
   DEFAULT_TIMERS_PER_ROW,
   DEFAULT_UI_ZOOM,
+  DEFAULT_LAYOUT_DIRECTION,
+  MAX_TIMERS_PER_ROW,
   MIN_UI_ZOOM,
   MAX_UI_ZOOM,
   DEFAULT_SHOW_GLOBAL_CONTROLS,
@@ -35,7 +37,7 @@ import { openDialog, registerDialogShrinkOnClose, syncWindowToOpenDialogs } from
 import { previewAlarmSound, stopAlarmPreview, effectiveVolume, notifyDone, stopAlarm } from "./sound.js";
 import { formatShortcut, NORMALIZE_MODIFIER_CODE } from "./shortcuts.js";
 import { checkForUpdate } from "./updateCheck.js";
-import { configureWindowSizeState, syncWindowToContent, syncWindowToDialog } from "./windowSize.js";
+import { configureWindowSizeState, computeGridShape, syncWindowToContent, syncWindowToDialog, TIMER_CARD_TARGET_WIDTH, TIMER_LIST_GAP } from "./windowSize.js";
 
 const timerList = document.getElementById("timerList");
 const timerManageButton = document.getElementById("timerManageButton");
@@ -128,7 +130,7 @@ function loadTimersPerRow() {
   const raw = localStorage.getItem("meso-watch-timers-per-row");
   if (raw === null) return DEFAULT_TIMERS_PER_ROW;
   const stored = Number(raw);
-  return Number.isInteger(stored) && stored >= 1 && stored <= 6 ? stored : DEFAULT_TIMERS_PER_ROW;
+  return Number.isInteger(stored) && stored >= 1 && stored <= MAX_TIMERS_PER_ROW ? stored : DEFAULT_TIMERS_PER_ROW;
 }
 
 function loadUiZoom() {
@@ -138,10 +140,35 @@ function loadUiZoom() {
   return Number.isFinite(stored) && stored >= MIN_UI_ZOOM && stored <= MAX_UI_ZOOM ? stored : DEFAULT_UI_ZOOM;
 }
 
+// "row": timers fill left to right and timersPerRow is per row;
+// "column": they fill top to bottom and timersPerRow is per column.
+function loadLayoutDirection() {
+  const raw = localStorage.getItem("meso-watch-layout-direction");
+  return raw === "row" || raw === "column" ? raw : DEFAULT_LAYOUT_DIRECTION;
+}
+
+let layoutDirection = loadLayoutDirection();
+let committedLayoutDirection = layoutDirection;
+
+function saveLayoutDirection() {
+  localStorage.setItem("meso-watch-layout-direction", layoutDirection);
+  committedLayoutDirection = layoutDirection;
+  syncWindowToContent();
+}
+
+function revertLayoutDirection() {
+  layoutDirection = committedLayoutDirection;
+  columnLayoutCheckbox.checked = layoutDirection === "column";
+  updateTimersPerRowUi();
+}
+
 let timersPerRow = loadTimersPerRow();
 let committedTimersPerRow = timersPerRow;
 
 function updateTimersPerRowUi() {
+  const label = layoutDirection === "column" ? "열 당 타이머 수" : "행 당 타이머 수";
+  timersPerRowLabel.textContent = label;
+  timersPerRowSlider.setAttribute("aria-label", label);
   timersPerRowSlider.value = timersPerRow;
   timersPerRowValue.textContent = `${timersPerRow}개`;
 }
@@ -149,7 +176,7 @@ function updateTimersPerRowUi() {
 function saveTimersPerRow() {
   localStorage.setItem("meso-watch-timers-per-row", String(timersPerRow));
   committedTimersPerRow = timersPerRow;
-  syncWindowToContent();
+  syncWindowToOpenDialogs();
 }
 
 function revertTimersPerRow() {
@@ -162,14 +189,14 @@ let committedUiZoom = uiZoom;
 
 function updateUiZoomUi() {
   uiZoomSlider.value = uiZoom;
-  uiZoomValue.textContent = `${uiZoom}%`;
+  uiZoomValue.textContent = `${Math.round(uiZoom)}%`;
 }
 
 function saveUiZoom() {
   localStorage.setItem("meso-watch-ui-zoom", String(uiZoom));
   committedUiZoom = uiZoom;
   document.documentElement.style.setProperty("--ui-zoom", uiZoom / 100);
-  syncWindowToContent();
+  syncWindowToOpenDialogs();
 }
 
 function revertUiZoom() {
@@ -203,7 +230,14 @@ function revertShowGlobalControls() {
 
 applyShowGlobalControls();
 
-configureWindowSizeState(() => ({ timerCount: timers.length, timersPerRow, uiZoom }));
+// Disabled timers are hidden (see updateTimerVisibility), so they don't
+// take up a grid cell.
+configureWindowSizeState(() => ({
+  timerCount: timers.filter((timer) => isTimerEnabled(timer.id)).length,
+  timersPerRow,
+  layoutDirection,
+  uiZoom,
+}));
 
 const screenSettingsButton = document.getElementById("screenSettingsButton");
 const screenSettingsDialog = document.getElementById("screenSettingsDialog");
@@ -215,6 +249,8 @@ const bgOpacityValue = document.getElementById("bgOpacityValue");
 const panelOpacityValue = document.getElementById("panelOpacityValue");
 const timersPerRowSlider = document.getElementById("timersPerRowSlider");
 const timersPerRowValue = document.getElementById("timersPerRowValue");
+const timersPerRowLabel = document.getElementById("timersPerRowLabel");
+const columnLayoutCheckbox = document.getElementById("columnLayoutCheckbox");
 const uiZoomSlider = document.getElementById("uiZoomSlider");
 const uiZoomValue = document.getElementById("uiZoomValue");
 const showGlobalControlsCheckbox = document.getElementById("showGlobalControlsCheckbox");
@@ -222,6 +258,7 @@ screenSettingsButton.appendChild(createIconElement("settings", { width: 18, heig
 bgOpacitySlider.value = bgOpacity;
 panelOpacitySlider.value = panelOpacity;
 previewOpacity();
+columnLayoutCheckbox.checked = layoutDirection === "column";
 updateTimersPerRowUi();
 updateUiZoomUi();
 showGlobalControlsCheckbox.checked = showGlobalControls;
@@ -230,10 +267,12 @@ screenSettingsButton.addEventListener("click", () => {
   committedBgOpacity = bgOpacity;
   committedPanelOpacity = panelOpacity;
   committedTimersPerRow = timersPerRow;
+  committedLayoutDirection = layoutDirection;
   committedUiZoom = uiZoom;
   committedShowGlobalControls = showGlobalControls;
   bgOpacitySlider.value = bgOpacity;
   panelOpacitySlider.value = panelOpacity;
+  columnLayoutCheckbox.checked = layoutDirection === "column";
   updateTimersPerRowUi();
   updateUiZoomUi();
   showGlobalControlsCheckbox.checked = showGlobalControls;
@@ -241,6 +280,7 @@ screenSettingsButton.addEventListener("click", () => {
 });
 screenSettingsConfirmButton.addEventListener("click", () => {
   saveOpacity();
+  saveLayoutDirection();
   saveTimersPerRow();
   saveUiZoom();
   saveShowGlobalControls();
@@ -248,6 +288,7 @@ screenSettingsConfirmButton.addEventListener("click", () => {
 });
 screenSettingsCancelButton.addEventListener("click", () => {
   revertOpacity();
+  revertLayoutDirection();
   revertTimersPerRow();
   revertUiZoom();
   revertShowGlobalControls();
@@ -255,9 +296,14 @@ screenSettingsCancelButton.addEventListener("click", () => {
 });
 screenSettingsDialog.addEventListener("cancel", () => {
   revertOpacity();
+  revertLayoutDirection();
   revertTimersPerRow();
   revertUiZoom();
   revertShowGlobalControls();
+});
+columnLayoutCheckbox.addEventListener("change", (event) => {
+  layoutDirection = event.target.checked ? "column" : "row";
+  updateTimersPerRowUi();
 });
 showGlobalControlsCheckbox.addEventListener("change", (event) => {
   showGlobalControls = event.target.checked;
@@ -271,13 +317,139 @@ panelOpacitySlider.addEventListener("input", (event) => {
   previewOpacity();
 });
 timersPerRowSlider.addEventListener("input", (event) => {
-  timersPerRow = Math.min(6, Math.max(1, Number(event.target.value)));
+  timersPerRow = Math.min(MAX_TIMERS_PER_ROW, Math.max(1, Number(event.target.value)));
   updateTimersPerRowUi();
 });
 uiZoomSlider.addEventListener("input", (event) => {
   uiZoom = Math.min(MAX_UI_ZOOM, Math.max(MIN_UI_ZOOM, Number(event.target.value)));
   updateUiZoomUi();
 });
+
+// Desktop only: dragging the window's edges (the .resize-handle elements in
+// index.html). The bottom-right corner scales the whole UI (uiZoom); the
+// right edge (row layout) or bottom edge (column layout) sets timers per
+// line. The window isn't freely resizable - it snaps to the content, which
+// is re-laid out live as the dragged value changes, and the value is saved
+// on release. Pointer capture keeps the moves coming once the pointer leaves
+// the window; clientX/Y stay relative to the window's top-left, which
+// doesn't move because resizes grow right/down.
+function startZoomDrag(startEvent) {
+  const startZoom = uiZoom;
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+  let frame = 0;
+  return (event) => {
+    // Projects the pointer's travel onto the window's diagonal, so the
+    // corner follows the pointer whichever way it's dragged.
+    const dx = event.clientX - startEvent.clientX;
+    const dy = event.clientY - startEvent.clientY;
+    // Continuous (no step snapping), kept to 0.1% so the stored value
+    // stays short.
+    const ratio = ((width + dx) * width + (height + dy) * height) / (width * width + height * height);
+    const next = Math.min(MAX_UI_ZOOM, Math.max(MIN_UI_ZOOM, Math.round(startZoom * ratio * 10) / 10));
+    if (next === uiZoom) return;
+    uiZoom = next;
+    // Pointer moves can outpace window resizes; apply at most once a frame.
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      document.documentElement.style.setProperty("--ui-zoom", uiZoom / 100);
+      updateUiZoomUi();
+      syncWindowToOpenDialogs();
+    });
+  };
+}
+
+function startLineDrag(startEvent) {
+  const column = layoutDirection === "column";
+  const scale = uiZoom / 100;
+  const startShape = computeGridShape();
+  const startLines = column ? startShape.rows : startShape.columns;
+  // On-screen size of one more card plus its gap along the dragged axis.
+  // Card height isn't fixed, so measure a visible card (getBoundingClientRect
+  // is already in zoomed, on-screen px).
+  const visibleCard = timerList.querySelector(".timer-card:not(.timer-disabled)");
+  const pitch = column
+    ? (visibleCard ? visibleCard.getBoundingClientRect().height : 100 * scale) + TIMER_LIST_GAP * scale
+    : (TIMER_CARD_TARGET_WIDTH + TIMER_LIST_GAP) * scale;
+  const maxLines = Math.max(1, Math.min(MAX_TIMERS_PER_ROW, timers.filter((timer) => isTimerEnabled(timer.id)).length));
+  return (event) => {
+    const travel = column ? event.clientY - startEvent.clientY : event.clientX - startEvent.clientX;
+    const next = Math.min(maxLines, Math.max(1, startLines + Math.round(travel / pitch)));
+    if (next === Math.min(timersPerRow, maxLines)) return;
+    timersPerRow = next;
+    updateTimersPerRowUi();
+    syncWindowToOpenDialogs();
+  };
+}
+
+function setupResizeHandles() {
+  if (!window.desktopAPI) return;
+  document.querySelectorAll(".resize-handle").forEach((handle) => {
+    handle.addEventListener("pointerdown", (startEvent) => {
+      if (startEvent.button !== 0) return;
+      startEvent.preventDefault();
+      const zoomDrag = handle.dataset.resize === "zoom";
+      const startTimersPerRow = timersPerRow;
+      const startZoom = uiZoom;
+      const onMove = zoomDrag ? startZoomDrag(startEvent) : startLineDrag(startEvent);
+      handle.setPointerCapture(startEvent.pointerId);
+      document.body.classList.add("is-resizing");
+      handle.classList.add("is-active");
+      document.body.style.cursor = getComputedStyle(handle).cursor;
+
+      const finish = () => {
+        handle.removeEventListener("pointermove", onMove);
+        handle.removeEventListener("pointerup", finish);
+        handle.removeEventListener("pointercancel", finish);
+        document.body.classList.remove("is-resizing");
+        handle.classList.remove("is-active");
+        document.body.style.cursor = "";
+        if (timersPerRow !== startTimersPerRow) saveTimersPerRow();
+        if (uiZoom !== startZoom) saveUiZoom();
+      };
+      handle.addEventListener("pointermove", onMove);
+      handle.addEventListener("pointerup", finish);
+      handle.addEventListener("pointercancel", finish);
+    });
+  });
+  keepResizeHandlesOnTop();
+}
+
+// The handles must stay usable above any open modal: a modal <dialog> sits
+// in the top layer (above every z-index) and makes everything outside it
+// inert, so the handles are moved *into* the topmost open dialog and back
+// out when it closes. position: fixed still pins them to the window edges
+// there, since the dialogs have no transform/filter/contain.
+function keepResizeHandlesOnTop() {
+  const container = document.getElementById("resizeHandles");
+  const home = container.parentElement;
+  // DOM order isn't stacking order (a dialog opened from inside another can
+  // come earlier in the markup), so track the open order ourselves.
+  const openStack = [];
+  const place = () => {
+    // A dialog can also leave without its open attribute changing (e.g. a
+    // timer card's settings dialog removed by renderAllTimers) - drop those
+    // too, or the handles would go down with it.
+    for (let i = openStack.length - 1; i >= 0; i -= 1) {
+      if (!openStack[i].isConnected || !openStack[i].open) openStack.splice(i, 1);
+    }
+    const top = openStack[openStack.length - 1];
+    const target = top ?? home;
+    if (container.parentElement !== target) target.appendChild(container);
+  };
+  new MutationObserver((records) => {
+    records.forEach(({ type, target }) => {
+      if (type !== "attributes" || !(target instanceof HTMLDialogElement)) return;
+      const index = openStack.indexOf(target);
+      if (index >= 0) openStack.splice(index, 1);
+      if (target.open) openStack.push(target);
+    });
+    place();
+  }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+}
+
+setupResizeHandles();
 
 const masterVolumeSlider = document.getElementById("masterVolumeSlider");
 const masterVolumeValue = document.getElementById("masterVolumeValue");

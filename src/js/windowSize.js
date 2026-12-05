@@ -4,18 +4,43 @@
 // change (timers-per-row, zoom) can never race a height-driven one (dialog
 // open/close) and clobber it with a stale value - the previous split
 // resize-to-content/resize-width calls could do exactly that.
-const TIMER_CARD_TARGET_WIDTH = 250;
-const TIMER_LIST_GAP = 8;
+export const TIMER_CARD_TARGET_WIDTH = 250;
+export const TIMER_LIST_GAP = 8;
 const MAIN_OUTER_PADDING = 32;
 const MIN_WINDOW_HEIGHT = 120;
 
-let getState = () => ({ timerCount: 0, timersPerRow: 3, uiZoom: 100 });
+let getState = () => ({ timerCount: 0, timersPerRow: 3, layoutDirection: "row", uiZoom: 100 });
 
-// app.js registers a getter for the live values this module needs (timer
-// count, the timers-per-row setting, the UI zoom level) once at startup, so
-// every call site below can stay a plain no-argument function.
+// app.js registers a getter for the live values this module needs (visible
+// timer count, the timers-per-line setting, the layout direction, the UI
+// zoom level) once at startup, so every call site below can stay a plain
+// no-argument function.
 export function configureWindowSizeState(stateGetter) {
   getState = stateGetter;
+}
+
+// Columns/rows of the desktop timer grid. timersPerRow is "timers per line":
+// per row when layoutDirection is "row" (fills left to right, wraps down),
+// per column when it's "column" (fills top to bottom, wraps right).
+export function computeGridShape() {
+  const { timerCount, timersPerRow, layoutDirection } = getState();
+  const count = Math.max(1, timerCount);
+  if (layoutDirection === "column") {
+    const rows = Math.min(timersPerRow, count);
+    return { columns: Math.ceil(count / rows), rows };
+  }
+  const columns = Math.min(timersPerRow, count);
+  return { columns, rows: Math.ceil(count / columns) };
+}
+
+// desktop.css lays the timer list out from these instead of auto-fill, so
+// the grid always matches the shape the window is sized for.
+function applyGridShape({ columns, rows }) {
+  const { layoutDirection } = getState();
+  const root = document.documentElement;
+  root.style.setProperty("--timer-grid-columns", columns);
+  root.style.setProperty("--timer-grid-rows", rows);
+  root.dataset.layoutDirection = layoutDirection === "column" ? "column" : "row";
 }
 
 // CSS-effective width (pre-zoom) the timer grid should have. The webview's
@@ -23,9 +48,9 @@ export function configureWindowSizeState(stateGetter) {
 // own (see below), so only the width sent to the main process needs the
 // explicit uiZoom multiplier.
 function computeBaseWidth() {
-  const { timerCount, timersPerRow } = getState();
-  const columns = Math.max(1, Math.min(timersPerRow, timerCount || 1));
-  return columns * TIMER_CARD_TARGET_WIDTH + (columns - 1) * TIMER_LIST_GAP + MAIN_OUTER_PADDING;
+  const shape = computeGridShape();
+  applyGridShape(shape);
+  return shape.columns * TIMER_CARD_TARGET_WIDTH + (shape.columns - 1) * TIMER_LIST_GAP + MAIN_OUTER_PADDING;
 }
 
 // The timer grid's columns come from CSS auto-fill, driven by the window's

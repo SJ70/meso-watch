@@ -51,3 +51,122 @@ header {
 .ui-zoom-setting {
   display: block;
 }
+
+/* Grid shape comes from windowSize.js (--timer-grid-columns/rows), so the
+   layout always matches the size the window was given - auto-fill would
+   instead follow whatever width the window happens to have mid-resize. */
+.timer-list {
+  grid-template-columns: repeat(var(--timer-grid-columns, 1), minmax(0, 1fr));
+  grid-auto-flow: row;
+}
+
+html[data-layout-direction="column"] .timer-list {
+  grid-template-rows: repeat(var(--timer-grid-rows, 1), auto);
+  grid-auto-flow: column;
+}
+
+.layout-direction-setting {
+  display: block;
+}
+
+/* Drag handles along the window's edges (see setupResizeHandles in
+   app.js): the bottom-right corner scales the whole UI, the right edge
+   (row layout) or bottom edge (column layout) sets timers per line. */
+.resize-handle {
+  display: block;
+  position: fixed;
+  z-index: 10;
+}
+
+.resize-handle-right {
+  top: 0;
+  right: 0;
+  bottom: 14px;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.resize-handle-bottom {
+  left: 0;
+  right: 14px;
+  bottom: 0;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.resize-handle-corner {
+  right: 0;
+  bottom: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+/* Faint grips so the handles are discoverable on the transparent overlay.
+   All three are drawn from the same rounded bar (--grip-thickness), the
+   corner as two of them meeting in an L, so they read as one set.
+   Opacity sits on the handle, not the bars, so the corner's overlap
+   doesn't render darker. */
+.resize-handle {
+  --grip-thickness: 3px;
+  --grip-inset: 1px;
+  opacity: 0.5;
+}
+
+.resize-handle::before,
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  border-radius: calc(var(--grip-thickness) / 2);
+  background: var(--muted);
+}
+
+.resize-handle-right::before,
+.resize-handle-bottom::before {
+  content: none;
+}
+
+.resize-handle-right::after {
+  top: 50%;
+  right: var(--grip-inset);
+  width: var(--grip-thickness);
+  height: 32px;
+  transform: translateY(-50%);
+}
+
+.resize-handle-bottom::after {
+  left: 50%;
+  bottom: var(--grip-inset);
+  width: 32px;
+  height: var(--grip-thickness);
+  transform: translateX(-50%);
+}
+
+.resize-handle-corner::before {
+  right: var(--grip-inset);
+  bottom: var(--grip-inset);
+  width: var(--grip-thickness);
+  height: 10px;
+}
+
+.resize-handle-corner::after {
+  right: var(--grip-inset);
+  bottom: var(--grip-inset);
+  width: 10px;
+  height: var(--grip-thickness);
+}
+
+.resize-handle:hover,
+.resize-handle.is-active {
+  opacity: 1;
+}
+
+html[data-layout-direction="row"] .resize-handle-bottom,
+html[data-layout-direction="column"] .resize-handle-right {
+  display: none;
+}
+
+body.is-resizing,
+body.is-resizing * {
+  cursor: inherit;
+}

@@ -94,7 +94,9 @@ header {
 }
 
 .timers-per-row-setting,
-.ui-zoom-setting {
+.ui-zoom-setting,
+.layout-direction-setting,
+.resize-handle {
   display: none;
 }
 

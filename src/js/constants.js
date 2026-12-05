@@ -17,6 +17,9 @@ export const TIMER_ICONS = [
 export const DEFAULT_MASTER_VOLUME = 50;
 export const DEFAULT_TIMER_VOLUME = 100;
 export const DEFAULT_TIMERS_PER_ROW = 3;
+export const MAX_TIMERS_PER_ROW = 6;
+// "row" | "column" - see loadLayoutDirection in app.js.
+export const DEFAULT_LAYOUT_DIRECTION = "row";
 export const DEFAULT_UI_ZOOM = 100;
 export const MIN_UI_ZOOM = 50;
 export const MAX_UI_ZOOM = 150;
