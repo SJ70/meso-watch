@@ -1,6 +1,7 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audio;
 mod legacy;
 mod raw_input;
 mod window_position;
@@ -153,6 +154,8 @@ fn main() {
             set_global_shortcuts,
             resize_window,
             pick_upload_file,
+            audio::play_sound,
+            audio::stop_sound,
             legacy::legacy_take,
             legacy::legacy_finish,
         ])
@@ -160,6 +163,7 @@ fn main() {
             let handle = app.handle().clone();
             raw_input::start(handle.clone());
             legacy::start(&handle);
+            audio::start();
             Ok(())
         })
         .run(tauri::generate_context!())

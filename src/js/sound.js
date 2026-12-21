@@ -166,38 +166,96 @@ function playAlarmType(audioContext, level, alarmType) {
 
 // A timer's alarm repeats every second (and restarts when the timer finishes
 // again mid-alarm), but its sound can run longer than that - a registered
-// sound especially. Each new play on a channel (one per timer) cuts off that
-// channel's previous play by closing its context, whatever the sound, so a
-// timer's alarm never piles up on itself. Separate timers ringing at once
-// still overlap - those are separate alerts.
-const channelContexts = new Map(); // channel -> AudioContext
+// sound especially. Each new play on a channel (one per timer, plus the
+// settings preview) cuts off that channel's previous play, whatever the
+// sound, so a timer's alarm never piles up on itself. Separate timers ringing
+// at once still overlap - those are separate alerts.
+//
+// The desktop app renders each sound offline and plays the samples from its
+// own process (see playSound in desktop-api.js) so Windows' volume mixer
+// shows the app rather than WebView2; the web version plays it here, one
+// AudioContext per play, closed to cut it off.
+const PREVIEW_CHANNEL = "preview";
+const RENDER_SAMPLE_RATE = 48000;
+// Long enough for every synthesized pattern (the longest, bell, is 0.9s).
+const PATTERN_SECONDS = 1;
 
-export function playNotifySound(level, alarmType = "beep", channel = null) {
-  if (typeof AudioContext === "undefined" || level === 0) return;
-  if (channel !== null) {
-    channelContexts.get(channel)?.close();
-    channelContexts.delete(channel);
+const channelContexts = new Map(); // channel -> AudioContext (web)
+// channel -> number of plays/stops so far (desktop): a render that finishes
+// after a newer play or stop on its channel is dropped, not played late.
+const channelGenerations = new Map();
+let anonymousChannels = 0;
+
+function playOnChannel(channel, level, alarmType) {
+  if (window.desktopAPI?.playSound) {
+    const generation = (channelGenerations.get(channel) ?? 0) + 1;
+    channelGenerations.set(channel, generation);
+    renderAlarm(level, alarmType)
+      .then((buffer) => {
+        if (channelGenerations.get(channel) !== generation) return;
+        return window.desktopAPI.playSound(channel, interleave(buffer), buffer.numberOfChannels, buffer.sampleRate);
+      })
+      .catch((error) => console.error("failed to play sound", error));
+    return;
   }
+  if (typeof AudioContext === "undefined") return;
+  stopChannel(channel);
   const audioContext = new AudioContext();
-  if (channel !== null) channelContexts.set(channel, audioContext);
+  channelContexts.set(channel, audioContext);
   playAlarmType(audioContext, level, alarmType);
 }
 
+function stopChannel(channel) {
+  if (window.desktopAPI?.stopSound) {
+    if (!channelGenerations.has(channel)) return;
+    channelGenerations.set(channel, channelGenerations.get(channel) + 1);
+    window.desktopAPI.stopSound(channel).catch(() => {});
+    return;
+  }
+  channelContexts.get(channel)?.close();
+  channelContexts.delete(channel);
+}
+
+function renderAlarm(level, alarmType) {
+  const custom = isCustomSoundId(alarmType) ? getCustomSoundBuffer(alarmType) : null;
+  const seconds = custom ? custom.duration : PATTERN_SECONDS;
+  const channels = custom ? Math.min(custom.numberOfChannels, 2) : 1;
+  const length = Math.max(1, Math.ceil(seconds * RENDER_SAMPLE_RATE));
+  const audioContext = new OfflineAudioContext(channels, length, RENDER_SAMPLE_RATE);
+  playAlarmType(audioContext, level, alarmType);
+  return audioContext.startRendering();
+}
+
+function interleave(buffer) {
+  const channels = buffer.numberOfChannels;
+  if (channels === 1) return buffer.getChannelData(0);
+  const data = Array.from({ length: channels }, (_, index) => buffer.getChannelData(index));
+  const samples = new Float32Array(buffer.length * channels);
+  for (let frame = 0; frame < buffer.length; frame += 1) {
+    for (let channel = 0; channel < channels; channel += 1) samples[frame * channels + channel] = data[channel][frame];
+  }
+  return samples;
+}
+
+export function playNotifySound(level, alarmType = "beep", channel = null) {
+  if (level === 0) return;
+  // Header-safe, and never the same as another timer's or the preview's.
+  const key = channel === null ? `once-${(anonymousChannels += 1)}` : `timer-${encodeURIComponent(channel)}`;
+  playOnChannel(key, level, alarmType);
+}
+
 // Settings-modal sliders/selects call this to preview a sound as the user
-// adjusts them; closing the previous preview's context first stops it
-// immediately, so quick successive changes don't stack overlapping sounds.
-let previewAudioContext = null;
-// Cuts off whatever preview is playing - also used when the user leaves the
-// alarm settings page, so a long registered sound doesn't keep going.
+// adjusts them; each preview cuts off the previous one, so quick successive
+// changes don't stack overlapping sounds.
+// Also used when the user leaves the alarm settings page, so a long
+// registered sound doesn't keep going.
 export function stopAlarmPreview() {
-  previewAudioContext?.close();
-  previewAudioContext = null;
+  stopChannel(PREVIEW_CHANNEL);
 }
 export function previewAlarmSound(level, alarmType = "beep") {
   stopAlarmPreview();
-  if (typeof AudioContext === "undefined" || level === 0) return;
-  previewAudioContext = new AudioContext();
-  playAlarmType(previewAudioContext, level, alarmType);
+  if (level === 0) return;
+  playOnChannel(PREVIEW_CHANNEL, level, alarmType);
 }
 
 export function effectiveVolume(masterVolume, timerVolume) {

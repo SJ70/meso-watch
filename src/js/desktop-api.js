@@ -18,6 +18,15 @@
     minimizeWindow: () => currentWindow.minimize(),
     closeWindow: () => currentWindow.close(),
     resizeWindow: (width, height) => invoke("resize_window", { width, height }),
+    // Sounds play from the app's own process rather than WebView2's, so the
+    // volume mixer lists them under the app's name and icon (see audio.rs).
+    // samples: a Float32Array, interleaved by channel. A new sound on a
+    // channel cuts off the one before it.
+    playSound: (channel, samples, channels, sampleRate) =>
+      invoke("play_sound", new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength), {
+        headers: { "x-channel": channel, "x-channels": String(channels), "x-sample-rate": String(sampleRate) },
+      }),
+    stopSound: (channel) => invoke("stop_sound", { channel }),
     // Native file picker for uploads (kind: "audio" or "image"), standing in
     // for <input type="file">, whose picker never opens in the elevated
     // release build (a WebView2 limitation). Resolves a File, or null when
