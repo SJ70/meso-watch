@@ -100,15 +100,59 @@ fn resize_window(window: WebviewWindow, width: f64, height: f64) -> Result<(), S
     window.set_size(LogicalSize::new(width, height)).map_err(|e| e.to_string())
 }
 
+// Native file picker for uploads (alarm sounds, background images). Release
+// builds run elevated, and WebView2 can't show an <input type="file"> picker
+// in an elevated app - it silently does nothing - so the desktop build picks
+// the file here, in the host process, instead.
+//
+// Raw response so the bytes skip JSON: empty when cancelled, otherwise
+// [file name length: u32 LE][file name: UTF-8][file contents]. Rejects with
+// "too-large" (bigger than max_bytes) or "read-failed".
+#[tauri::command]
+async fn pick_upload_file(window: WebviewWindow, kind: String, max_bytes: u64) -> Result<tauri::ipc::Response, String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (filter_name, extensions): (&str, &[&str]) = match kind.as_str() {
+        "audio" => ("오디오 파일", &["mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus", "webm"]),
+        "image" => ("이미지 파일", &["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "ico"]),
+        _ => return Err(format!("unknown kind: {kind}")),
+    };
+    let picked = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter(filter_name, extensions)
+        .add_filter("모든 파일", &["*"])
+        .blocking_pick_file();
+    let Some(path) = picked.and_then(|file_path| file_path.into_path().ok()) else {
+        return Ok(tauri::ipc::Response::new(Vec::new()));
+    };
+
+    let size = std::fs::metadata(&path).map_err(|_| "read-failed")?.len();
+    if size > max_bytes {
+        return Err("too-large".into());
+    }
+    let contents = std::fs::read(&path).map_err(|_| "read-failed")?;
+    let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+
+    let mut body = Vec::with_capacity(4 + name.len() + contents.len());
+    body.extend_from_slice(&(name.len() as u32).to_le_bytes());
+    body.extend_from_slice(name.as_bytes());
+    body.extend_from_slice(&contents);
+    Ok(tauri::ipc::Response::new(body))
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .register_uri_scheme_protocol(legacy::PROTOCOL, |ctx, request| {
             legacy::handle_protocol(ctx.app_handle(), request)
         })
         .invoke_handler(tauri::generate_handler![
             set_global_shortcuts,
             resize_window,
+            pick_upload_file,
             legacy::legacy_take,
             legacy::legacy_finish,
         ])

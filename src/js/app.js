@@ -1291,7 +1291,7 @@ function renderTimer(timer, target = timerList) {
     updateAlarmTypeSettingUi();
     previewAlarmSound(effectiveVolume(volume, draft.volume), draft.alarmType);
   }, {
-    onAction: () => customSoundFileInput.click(),
+    onAction: () => pickUploadFile(customSoundFileInput, "audio", MAX_CUSTOM_SOUND_BYTES, uploadSound, ".custom-sound-error", CUSTOM_SOUND_ERRORS),
     onRename: (soundId) => renameUploadedSound(soundId),
     onRemove: (soundId) => removeCustomSound(soundId),
   });
@@ -1299,7 +1299,7 @@ function renderTimer(timer, target = timerList) {
     draft.icon = icon;
     updateTimerIconSettingUi();
   }, {
-    onAction: () => customImageFileInput.click(),
+    onAction: () => pickUploadFile(customImageFileInput, "image", MAX_CUSTOM_IMAGE_BYTES, uploadImage, ".custom-image-error", CUSTOM_IMAGE_ERRORS),
     onRename: (imageId) => renameUploadedImage(imageId),
     onRemove: (imageId) => removeCustomImage(imageId),
   });
@@ -1320,12 +1320,28 @@ function renderTimer(timer, target = timerList) {
     updateSettingsPreviews();
   };
   assetSelectRefreshers.add(refreshAssetSelect);
+  // Opens a file picker for an upload dropdown's last row and hands the
+  // picked file to upload. The desktop build can't use the hidden
+  // <input type="file"> (its picker never opens in the elevated app - see
+  // desktopAPI.pickFile), so it asks the native picker instead.
+  function pickUploadFile(fileInput, kind, maxBytes, upload, errorSelector, errors) {
+    if (!window.desktopAPI) {
+      fileInput.click();
+      return;
+    }
+    window.desktopAPI.pickFile(kind, maxBytes).then(
+      (file) => file && upload(file),
+      (error) => showUploadError(errorSelector, errors[error.message] ?? "파일을 읽지 못했습니다."),
+    );
+  }
   // Upload picked from the dropdown's last row; the new sound gets selected.
   const customSoundFileInput = element.querySelector(".custom-sound-file");
   customSoundFileInput.addEventListener("change", async () => {
     const file = customSoundFileInput.files[0];
     customSoundFileInput.value = "";
-    if (!file) return;
+    if (file) uploadSound(file);
+  });
+  async function uploadSound(file) {
     showUploadError(".custom-sound-error", "");
     try {
       const sound = await addCustomSound(file);
@@ -1335,7 +1351,7 @@ function renderTimer(timer, target = timerList) {
     } catch (error) {
       showUploadError(".custom-sound-error", CUSTOM_SOUND_ERRORS[error.message] ?? CUSTOM_SOUND_ERRORS["save-failed"]);
     }
-  });
+  }
   // The pen on a registered sound's row.
   async function renameUploadedSound(soundId) {
     const sound = getCustomSounds().find((item) => item.id === soundId);
@@ -1376,7 +1392,9 @@ function renderTimer(timer, target = timerList) {
   customImageFileInput.addEventListener("change", async () => {
     const file = customImageFileInput.files[0];
     customImageFileInput.value = "";
-    if (!file) return;
+    if (file) uploadImage(file);
+  });
+  async function uploadImage(file) {
     showUploadError(".custom-image-error", "");
     try {
       const image = await addCustomImage(file);
@@ -1385,7 +1403,7 @@ function renderTimer(timer, target = timerList) {
     } catch (error) {
       showUploadError(".custom-image-error", CUSTOM_IMAGE_ERRORS[error.message] ?? CUSTOM_IMAGE_ERRORS["save-failed"]);
     }
-  });
+  }
   // The pen on an uploaded image's row.
   async function renameUploadedImage(imageId) {
     const image = getCustomImages().find((item) => item.id === imageId);

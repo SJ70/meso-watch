@@ -18,7 +18,38 @@
     minimizeWindow: () => currentWindow.minimize(),
     closeWindow: () => currentWindow.close(),
     resizeWindow: (width, height) => invoke("resize_window", { width, height }),
+    // Native file picker for uploads (kind: "audio" or "image"), standing in
+    // for <input type="file">, whose picker never opens in the elevated
+    // release build (a WebView2 limitation). Resolves a File, or null when
+    // cancelled; rejects with an Error whose message is "too-large" (over
+    // maxBytes) or "read-failed".
+    pickFile: async (kind, maxBytes) => {
+      let buffer;
+      try {
+        buffer = await invoke("pick_upload_file", { kind, maxBytes });
+      } catch (error) {
+        throw new Error(error === "too-large" ? "too-large" : "read-failed");
+      }
+      if (!buffer || buffer.byteLength === 0) return null;
+      // Layout (see pick_upload_file in main.rs): [name length: u32 LE][name][contents].
+      const nameLength = new DataView(buffer).getUint32(0, true);
+      const name = new TextDecoder().decode(new Uint8Array(buffer, 4, nameLength));
+      const contents = buffer.slice(4 + nameLength);
+      return new File([contents], name, { type: mimeTypeFromName(name) });
+    },
   };
+
+  // The picked file's type, guessed from its extension as a browser would,
+  // so a stored image blob keeps a proper MIME type.
+  function mimeTypeFromName(name) {
+    const extension = name.split(".").pop().toLowerCase();
+    return {
+      png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
+      bmp: "image/bmp", avif: "image/avif", ico: "image/x-icon",
+      mp3: "audio/mpeg", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", m4a: "audio/mp4",
+      aac: "audio/aac", flac: "audio/flac", opus: "audio/opus", webm: "audio/webm",
+    }[extension] ?? "";
+  }
 
   // External links open in the default browser, never inside the overlay.
   const openExternal = (url) => tauri.opener.openUrl(url);
