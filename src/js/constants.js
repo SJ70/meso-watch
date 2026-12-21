@@ -7,6 +7,7 @@ export const TIMER_ICONS = [
   { file: "attack.png", label: "공격" },
   { file: "exp.png", label: "추가 경험치 쿠폰" },
   { file: "sol-janus.png", label: "솔 야누스 : 새벽" },
+  { file: "erda-fountain.webp", label: "에르다 파운틴" },
   { file: "vip-booster.webp", label: "VIP 부스터" },
   { file: "hexa-booster.webp", label: "HEXA 부스터" },
   { file: "rune.png", label: "룬" },
