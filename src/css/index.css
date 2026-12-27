@@ -568,7 +568,7 @@ h1 {
 .duration-fields {
   --duration-wheel-row: 24px;
   display: grid;
-  grid-template-columns: 1fr auto 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
   align-items: end;
   gap: 4px;
   margin-bottom: 10px;

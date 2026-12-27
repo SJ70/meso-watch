@@ -28,8 +28,8 @@ export const DEFAULT_SHOW_GLOBAL_CONTROLS = false;
 export const TIMER_PRESET_COUNT = 3;
 
 export const DEFAULT_TIMER_MINUTES = 1;
-// Upper bound of the minutes column in the duration picker.
-export const MAX_DURATION_MINUTES = 60;
+// Upper bound of the hours column in the duration picker.
+export const MAX_DURATION_HOURS = 23;
 
 // ids must match the keys of ALARM_PATTERNS in sound.js
 // icon (optional) is an svg name from src/svg/icons.js, shown left of the label.

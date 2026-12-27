@@ -6,7 +6,7 @@ import {
   DEFAULT_MASTER_VOLUME,
   DEFAULT_TIMER_VOLUME,
   DEFAULT_TIMER_MINUTES,
-  MAX_DURATION_MINUTES,
+  MAX_DURATION_HOURS,
   DEFAULT_TIMERS_PER_ROW,
   DEFAULT_UI_ZOOM,
   DEFAULT_LAYOUT_DIRECTION,
@@ -653,12 +653,13 @@ function formatTime(seconds) {
   return `${minutes}:${remainingSeconds}`;
 }
 
-// Columns of the duration picker in the settings modal (mm:ss.cc, 10ms
+// Columns of the duration picker in the settings modal (hh:mm:ss.cc, 10ms
 // steps). separator is what's drawn before the column. hideLabel drops the
 // visible unit label (the "." already reads as a fraction, stopwatch-style);
 // label is still used as the input's aria-label.
 const DURATION_UNITS = [
-  { unit: "minutes", label: "분", max: MAX_DURATION_MINUTES, fromMs: (ms) => Math.floor(ms / 60000) },
+  { unit: "hours", label: "시", max: MAX_DURATION_HOURS, fromMs: (ms) => Math.floor(ms / 3600000) },
+  { unit: "minutes", label: "분", max: 59, separator: ":", fromMs: (ms) => Math.floor(ms / 60000) % 60 },
   { unit: "seconds", label: "초", max: 59, separator: ":", fromMs: (ms) => Math.floor(ms / 1000) % 60 },
   { unit: "centiseconds", label: "1/100초", hideLabel: true, max: 99, separator: ".", fromMs: (ms) => Math.floor(ms / 10) % 100 },
 ];
@@ -689,6 +690,14 @@ function settingsSubpageFooterMarkup() {
 function formatDurationPreview(ms) {
   const centiseconds = Math.floor((ms % 1000) / 10);
   return `${formatTime(Math.floor(ms / 1000))}${centiseconds ? `.${String(centiseconds).padStart(2, "0")}` : ""}`;
+}
+
+// From 100 minutes up the minutes take three or more digits, so the card
+// drops the hundredths to keep the time from running too long.
+const HIDE_MS_FROM_SECONDS = 100 * 60;
+
+function shouldHideMs(timer) {
+  return timer.remainingSeconds >= HIDE_MS_FROM_SECONDS;
 }
 
 function formatMs(ms) {
@@ -1045,6 +1054,7 @@ function updateTimerElement(timer) {
 
   timeEl.textContent = formatTime(timer.remainingSeconds);
   msEl.textContent = formatMs(timer.remainingMs);
+  msEl.hidden = shouldHideMs(timer);
   if (recordingElement !== element && !settingsModal?.open) {
     shortcutButtonEl.value = formatShortcut(timer.shortcut);
   }
@@ -1088,7 +1098,7 @@ function renderTimer(timer, target = timerList) {
     <section class="timer-progress" aria-label="타이머 진행">
       <div class="timer-display">
         <strong class="timer-time">${formatTime(timer.remainingSeconds)}</strong>
-        <span class="timer-ms">${formatMs(timer.remainingMs)}</span>
+        <span class="timer-ms"${shouldHideMs(timer) ? " hidden" : ""}>${formatMs(timer.remainingMs)}</span>
       </div>
       <div class="timer-actions">
         <div class="timer-actions-group">
@@ -1737,11 +1747,11 @@ function renderTimer(timer, target = timerList) {
   function setDurationWheels(ms) {
     durationWheels.forEach((unitInfo) => setDurationWheel(unitInfo, unitInfo.fromMs(ms)));
   }
-  // Rebuilds draft.totalMs from the columns (at most 60:59.99). A zero total
+  // Rebuilds draft.totalMs from the columns (at most 23:59:59.99). A zero total
   // isn't a usable timer, so it's bumped to 1 second.
   function commitDurationWheels() {
-    const [minutes, seconds, centiseconds] = durationWheels.map(({ input, max }) => Math.min(max, Math.max(0, Number(input.value) || 0)));
-    const totalMs = minutes * 60000 + seconds * 1000 + centiseconds * 10;
+    const [hours, minutes, seconds, centiseconds] = durationWheels.map(({ input, max }) => Math.min(max, Math.max(0, Number(input.value) || 0)));
+    const totalMs = hours * 3600000 + minutes * 60000 + seconds * 1000 + centiseconds * 10;
     draft.totalMs = totalMs || 1000;
     setDurationWheels(draft.totalMs);
   }
