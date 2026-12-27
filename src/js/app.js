@@ -779,6 +779,23 @@ function saveActivePreset() {
   localStorage.setItem(`meso-watch-preset-${activePresetIndex}`, JSON.stringify(entries));
 }
 
+// A newly added timer shows up only in the slot it was added in: every other
+// slot gets it appended as disabled. A slot with no data yet is first filled
+// with what it implicitly holds (every other timer, enabled, in id order) so
+// writing the new entry doesn't change how that slot looks.
+function addTimerToOtherPresetsDisabled(newTimer) {
+  for (let index = 0; index < TIMER_PRESET_COUNT; index += 1) {
+    if (index === activePresetIndex) continue;
+    const entries = loadPreset(index) ?? timers
+      .filter((timer) => timer !== newTimer)
+      .sort((a, b) => a.id - b.id)
+      .map((timer) => ({ id: timer.id, enabled: true }));
+    if (entries.some((entry) => entry.id === newTimer.id)) continue;
+    entries.push({ id: newTimer.id, enabled: false });
+    localStorage.setItem(`meso-watch-preset-${index}`, JSON.stringify(entries));
+  }
+}
+
 function orderTimersByActivePreset() {
   const entries = loadPreset(activePresetIndex) ?? [];
   const entryById = new Map(entries.map((entry) => [entry.id, entry]));
@@ -1583,6 +1600,7 @@ function renderTimer(timer, target = timerList) {
       timerList.appendChild(element);
       draftHost?.remove();
       saveTimerIds();
+      addTimerToOtherPresetsDisabled(timer);
       renderTimerManageList();
       syncWindowToOpenDialogs();
     }
