@@ -647,10 +647,13 @@ function saveShortcuts() {
 }
 
 // mm:ss, growing to h:mm:ss only once a timer is an hour or longer.
+// mm:ss, or h:mm:ss from an hour up.
 function formatTime(seconds) {
-  const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
   const remainingSeconds = (seconds % 60).toString().padStart(2, "0");
-  return `${minutes}:${remainingSeconds}`;
+  if (hours > 0) return `${hours}:${minutes.toString().padStart(2, "0")}:${remainingSeconds}`;
+  return `${minutes.toString().padStart(2, "0")}:${remainingSeconds}`;
 }
 
 // Columns of the duration picker in the settings modal (hh:mm:ss.cc, 10ms
@@ -692,9 +695,9 @@ function formatDurationPreview(ms) {
   return `${formatTime(Math.floor(ms / 1000))}${centiseconds ? `.${String(centiseconds).padStart(2, "0")}` : ""}`;
 }
 
-// From 100 minutes up the minutes take three or more digits, so the card
-// drops the hundredths to keep the time from running too long.
-const HIDE_MS_FROM_SECONDS = 100 * 60;
+// From an hour up the card shows h:mm:ss, so it drops the hundredths to
+// keep the time from running too long.
+const HIDE_MS_FROM_SECONDS = 60 * 60;
 
 function shouldHideMs(timer) {
   return timer.remainingSeconds >= HIDE_MS_FROM_SECONDS;
