@@ -46,14 +46,19 @@ pub fn set_shortcuts(shortcuts: Vec<ObservedShortcut>) {
 
 // Shortcuts match on the physical key alone - any modifier held at the same
 // time is ignored, so a timer bound to "A" restarts even if Ctrl is also held.
+// Several timers may share one key: every one of them restarts.
 fn on_key_down(code: &str) {
-    let matched = BINDINGS
+    let matched: Vec<Value> = BINDINGS
         .lock()
         .unwrap()
         .iter()
-        .find(|binding| binding.code == code)
-        .map(|binding| binding.id.clone());
-    if let (Some(id), Some(app)) = (matched, APP.get()) {
+        .filter(|binding| binding.code == code)
+        .map(|binding| binding.id.clone())
+        .collect();
+    let Some(app) = APP.get() else {
+        return;
+    };
+    for id in matched {
         let _ = app.emit("global-restart", id);
     }
 }
