@@ -33,6 +33,9 @@ pub fn open_main_window(app: &AppHandle, page: &str) {
         .shadow(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
+        // Tauri's native file drag-drop handler swallows HTML5 drag events
+        // on Windows, which breaks reordering timers by dragging.
+        .disable_drag_drop_handler()
         .additional_browser_args(BROWSER_ARGS);
     if saved_position.is_none() {
         builder = builder.center();
